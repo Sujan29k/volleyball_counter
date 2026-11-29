@@ -10,11 +10,16 @@ class CourtsideApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppScope(
     controller: controller,
-    child: MaterialApp(
-      title: 'Courtside',
-      debugShowCheckedModeBanner: false,
-      theme: courtsideTheme(),
-      home: const HomeScreen(),
+    child: ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => MaterialApp(
+        title: 'Courtside',
+        debugShowCheckedModeBanner: false,
+        theme: courtsideLightTheme(),
+        darkTheme: courtsideDarkTheme(),
+        themeMode: controller.themeMode,
+        home: const HomeScreen(),
+      ),
     ),
   );
 }

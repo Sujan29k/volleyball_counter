@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:courtside/data/local_store.dart';
@@ -29,6 +30,7 @@ void main() {
       await c.change((m) => m.point(1));
       await c.change((m) => m.swapSides());
       await c.setHaptics(false);
+      await c.setThemeMode(ThemeMode.dark);
       await store.db.close();
       store = await LocalStore.open(factory: databaseFactoryFfi, path: path);
       c = AppController(store);
@@ -37,6 +39,7 @@ void main() {
       expect(c.active!.server, 1);
       expect(c.active!.swapped, true);
       expect(c.haptics, false);
+      expect(c.themeMode, ThemeMode.dark);
       expect(c.custom.target, 2);
       await c.change((m) => m.point(1));
       expect(c.history.length, 1);

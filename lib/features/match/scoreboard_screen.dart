@@ -5,8 +5,11 @@ import '../../state/app_controller.dart';
 import '../../ui/common.dart';
 import '../../ui/design.dart';
 import '../history/history_screen.dart';
+import '../setup/widgets/coin_toss.dart';
 import 'match.dart';
 import 'widgets/score_panel.dart';
+
+enum _MatchAction { reset, abandon }
 
 class ScoreboardScreen extends StatefulWidget {
   final AppController c;
@@ -52,20 +55,36 @@ class _ScoreboardScreenState extends State<ScoreboardScreen>
     final m = widget.c.active!;
     int? first;
     if (m.deciding) {
+      var selected = 0;
       first = await showDialog<int>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Deciding set · new toss'),
-          content: const Text(
-            'Who serves first after the deciding-set coin toss?',
+        builder: (context) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text(
+              'Deciding set toss',
+              textAlign: TextAlign.center,
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CoinToss(
+                  names: m.names,
+                  colors: m.colors,
+                  selected: selected,
+                  haptics: widget.c.haptics,
+                  size: 88,
+                  onResult: (winner) => setDialogState(() => selected = winner),
+                ),
+              ],
+            ),
+            actions: [
+              for (var t = 0; t < 2; t++)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, t),
+                  child: Text(m.names[t]),
+                ),
+            ],
           ),
-          actions: [
-            for (var t = 0; t < 2; t++)
-              TextButton(
-                onPressed: () => Navigator.pop(context, t),
-                child: Text('${t == 0 ? 'A' : 'B'} · ${m.names[t]}'),
-              ),
-          ],
         ),
       );
       if (first == null) return;
@@ -95,56 +114,54 @@ class _ScoreboardScreenState extends State<ScoreboardScreen>
     }
   }
 
+  Future<void> _handleMenu(_MatchAction action) async {
+    if (widget.c.busy) return;
+    if (action == _MatchAction.reset) {
+      if (await confirm(
+        context,
+        'Reset match?',
+        'Clear all points and sets back to 0–0?',
+        confirmLabel: 'Reset',
+        destructive: true,
+      )) {
+        await widget.c.change((m) => m.reset());
+      }
+    } else if (action == _MatchAction.abandon) {
+      if (await confirm(
+        context,
+        'Abandon match?',
+        'End this match and save it as abandoned?',
+        confirmLabel: 'Abandon',
+        destructive: true,
+      )) {
+        await widget.c.change((m) => m.abandon());
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.c,
     builder: (context, _) {
+      final p = context.palette;
       final c = widget.c;
       final m = c.active!;
       final order = m.swapped ? [1, 0] : [0, 1];
-      final size = MediaQuery.sizeOf(context);
-      final compact = size.height < 500;
+      final compact = MediaQuery.sizeOf(context).height < 500;
+
+      final titleText = m.finished
+          ? 'Match finished'
+          : 'Set ${m.setNumber} · to ${m.target}${m.isDeuce ? ' · Deuce' : ''}';
 
       return Scaffold(
-        backgroundColor: ink,
+        backgroundColor: p.background,
         appBar: AppBar(
-          backgroundColor: ink,
           toolbarHeight: compact ? 48 : kToolbarHeight,
-          title: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      m.finished ? 'MATCH FINISHED' : 'LIVE SCORE',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    Text(
-                      'SET ${m.setNumber} · TO ${m.target}${m.currentDeciding ? ' (DECIDER)' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: muted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (m.isDeuce) ...[
-                const SizedBox(width: 8),
-                const StatusPill(label: 'DEUCE', color: amber, filled: true),
-              ],
-            ],
+          title: Text(
+            titleText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
           actions: [
             if (!m.finished)
@@ -160,50 +177,54 @@ class _ScoreboardScreenState extends State<ScoreboardScreen>
               onPressed: !m.canUndo || c.busy ? null : _undo,
               tooltip: 'Undo',
             ),
+            if (!m.finished)
+              PopupMenuButton<_MatchAction>(
+                tooltip: 'More options',
+                onSelected: _handleMenu,
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: _MatchAction.reset,
+                    child: Text('Reset match'),
+                  ),
+                  PopupMenuItem(
+                    value: _MatchAction.abandon,
+                    child: Text(
+                      'Abandon match',
+                      style: TextStyle(color: p.danger),
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
         body: SafeArea(
           top: false,
           child: Column(
             children: [
-              // Completed set score strip (shown once at least 1 set is finished)
+              // Quiet completed-set scores line
               if (m.sets.isNotEmpty)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
                     vertical: 6,
-                    horizontal: 12,
+                    horizontal: 16,
                   ),
-                  decoration: const BoxDecoration(
-                    color: panel,
-                    border: Border(
-                      bottom: BorderSide(color: borderSubtle, width: 1),
-                    ),
-                  ),
+                  color: p.surface,
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         for (int i = 0; i < m.sets.length; i++)
-                          Container(
-                            margin: const EdgeInsets.only(right: 6),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: elevated,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: borderSubtle),
-                            ),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 14),
                             child: Text(
-                              'S${i + 1}  ${m.sets[i][0]}–${m.sets[i][1]}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: chalk,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: [FontFeature.tabularFigures()],
+                              'S${i + 1} ${m.sets[i][0]}–${m.sets[i][1]}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textMuted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           ),
@@ -212,7 +233,7 @@ class _ScoreboardScreenState extends State<ScoreboardScreen>
                   ),
                 ),
 
-              // Main Scoreboard Area
+              // Main two-side court
               Expanded(
                 child:
                     m.status == MatchStatus.playing ||
@@ -230,7 +251,7 @@ class _ScoreboardScreenState extends State<ScoreboardScreen>
                                 : null,
                             onLongPressUndo: m.canUndo ? _undo : null,
                           ),
-                          Container(width: 1, color: borderSubtle),
+                          Container(width: 1, color: p.hairline),
                           ScorePanel(
                             match: m,
                             team: order[1],
@@ -245,225 +266,135 @@ class _ScoreboardScreenState extends State<ScoreboardScreen>
                         ],
                       )
                     : Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(20),
                         child: SingleChildScrollView(child: MatchSummary(m)),
                       ),
               ),
 
               SaveError(c),
 
-              // Actionable court-change banner
+              // Court-change reminder bar
               if (m.reminderPending)
                 Container(
                   width: double.infinity,
-                  color: amber,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
+                    horizontal: 16,
                     vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    border: Border(top: BorderSide(color: p.hairline)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
-                        Icons.swap_horiz_rounded,
-                        color: ink,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'COURT CHANGE TIME',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          'Switch court sides',
                           style: TextStyle(
-                            color: ink,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 12,
-                            letterSpacing: 1,
+                            color: p.warning,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                       TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: ink,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
                         onPressed: c.busy
                             ? null
                             : () => c.change(
                                 (m) => m.dismissReminder(swap: true),
                               ),
-                        child: const Text(
-                          'SWAP',
-                          style: TextStyle(fontWeight: FontWeight.w900),
-                        ),
+                        child: const Text('Swap'),
                       ),
                       TextButton(
                         style: TextButton.styleFrom(
-                          foregroundColor: ink.withValues(alpha: 0.75),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          foregroundColor: p.textMuted,
                         ),
                         onPressed: c.busy
                             ? null
                             : () => c.change((m) => m.dismissReminder()),
-                        child: const Text('DISMISS'),
+                        child: const Text('Dismiss'),
                       ),
                     ],
                   ),
                 ),
 
-              // Between-sets transition drawer
+              // Between-sets sheet
               if (m.status == MatchStatus.betweenSets)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-                  decoration: const BoxDecoration(
-                    color: panel,
-                    border: Border(top: BorderSide(color: borderSubtle)),
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(22),
-                    ),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    border: Border(top: BorderSide(color: p.hairline)),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      StatusPill(
-                        label: 'SET ${m.setNumber} FINISHED',
-                        color: electric,
-                      ),
-                      const SizedBox(height: 8),
                       Text(
-                        '${m.names[m.scores[0] > m.scores[1] ? 0 : 1]} wins ${m.scores[0]}–${m.scores[1]}',
+                        '${m.names[m.scores[0] > m.scores[1] ? 0 : 1]} won Set ${m.setNumber} (${m.scores[0]}–${m.scores[1]})',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 14),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: c.busy ? null : _nextSet,
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: const Text('START NEXT SET'),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.popUntil(
+                                context,
+                                (route) => route.isFirst,
+                              ),
+                              child: const Text('Home'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton(
+                              onPressed: c.busy ? null : _nextSet,
+                              child: Text('Start Set ${m.setNumber + 1}'),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
 
-              // Finished match CTA
+              // Match finished CTA
               if (m.finished)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () => Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(builder: (_) => ResultScreen(c, m)),
-                      ),
-                      icon: const Icon(Icons.emoji_events_outlined),
-                      label: const Text('VIEW FINAL SUMMARY'),
-                    ),
-                  ),
-                ),
-
-              // Bottom quick controls (playing only)
-              if (m.status == MatchStatus.playing)
                 Container(
-                  decoration: const BoxDecoration(
-                    color: panel,
-                    border: Border(top: BorderSide(color: borderSubtle)),
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    border: Border(top: BorderSide(color: p.hairline)),
                   ),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: compact ? 2 : 6,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Row(
                     children: [
-                      if (!compact)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 2, bottom: 2),
-                          child: Text(
-                            'TAP SIDE TO SCORE · LONG PRESS TO UNDO',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 9,
-                              color: muted,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.1,
-                            ),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.popUntil(
+                            context,
+                            (route) => route.isFirst,
                           ),
+                          child: const Text('Home'),
                         ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          Flexible(
-                            child: TextButton.icon(
-                              style: TextButton.styleFrom(
-                                foregroundColor: coral,
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: c.busy
-                                  ? null
-                                  : () async {
-                                      if (await confirm(
-                                        context,
-                                        'Abandon match?',
-                                        'Save this match to history as Abandoned?',
-                                        confirmLabel: 'Abandon',
-                                        destructive: true,
-                                      )) {
-                                        await c.change((m) => m.abandon());
-                                      }
-                                    },
-                              icon: const Icon(Icons.flag_outlined, size: 15),
-                              label: const Text(
-                                'ABANDON',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: () => Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ResultScreen(c, m),
                             ),
                           ),
-                          Flexible(
-                            child: TextButton.icon(
-                              style: TextButton.styleFrom(
-                                foregroundColor: muted,
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: c.busy
-                                  ? null
-                                  : () async {
-                                      if (await confirm(
-                                        context,
-                                        'Reset match?',
-                                        'Clear all points and sets back to 0–0?',
-                                        confirmLabel: 'Reset',
-                                        destructive: true,
-                                      )) {
-                                        await c.change((m) => m.reset());
-                                      }
-                                    },
-                              icon: const Icon(Icons.refresh_rounded, size: 15),
-                              label: const Text(
-                                'RESET',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                          child: const Text('View summary'),
+                        ),
                       ),
                     ],
                   ),

@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import '../data/match_repository.dart';
 import '../features/match/match.dart';
 
@@ -12,6 +12,7 @@ class AppController extends ChangeNotifier {
   List<VolleyMatch> history = [];
   MatchRules custom = MatchRules.shortFriendly;
   bool haptics = true;
+  ThemeMode themeMode = ThemeMode.system;
   bool busy = false;
   String? error;
 
@@ -34,6 +35,13 @@ class AppController extends ChangeNotifier {
       );
     }
     haptics = (await store.readPreference('haptics') as bool?) ?? true;
+    final savedTheme = await store.readPreference('themeMode') as String?;
+    if (savedTheme != null) {
+      themeMode = ThemeMode.values.firstWhere(
+        (m) => m.name == savedTheme,
+        orElse: () => ThemeMode.system,
+      );
+    }
     notifyListeners();
   }
 
@@ -79,7 +87,6 @@ class AppController extends ChangeNotifier {
     update(next);
     await store.save(next);
     active = next;
-    // Only reload match history when the finished status actually changed.
     if (previousFinished != next.finished) {
       history = await store.matches(finished: true);
     }
@@ -89,6 +96,15 @@ class AppController extends ChangeNotifier {
     await store.preference('haptics', value);
     haptics = value;
   });
+
+  Future<bool> setThemeMode(ThemeMode mode) => perform(() async {
+    await store.preference('themeMode', mode.name);
+    themeMode = mode;
+  });
+
+  Future<bool> toggleTheme(Brightness currentBrightness) => setThemeMode(
+    currentBrightness == Brightness.dark ? ThemeMode.light : ThemeMode.dark,
+  );
 
   Future<bool> delete(String id) => perform(() async {
     await store.delete(id);
