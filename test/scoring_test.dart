@@ -151,4 +151,57 @@ void main() {
     expect(m.canUndo, false);
     expect(m.status, MatchStatus.playing);
   });
+  test('deuce, set point, match point, and court-change dismiss', () {
+    final m = match(
+      const MatchRules(
+        standard: false,
+        bestOf: 3,
+        target: 4,
+        decider: 3,
+        endChange: 2,
+      ),
+    );
+    // 3-3 is deuce
+    for (int i = 0; i < 3; i++) {
+      m.point(0);
+      m.point(1);
+    }
+    expect(m.isDeuce, true);
+    expect(m.pressureLabel(0), isNull);
+    m.point(0);
+    expect(m.isDeuce, false);
+    expect(m.isSetPoint(0), true);
+    expect(m.isMatchPoint(0), false);
+    expect(m.pressureLabel(0), 'SET POINT');
+
+    // Win set 1 -> 1-0 in best of 3 -> next set win is match point
+    m.point(0);
+    m.startNextSet();
+    for (int i = 0; i < 3; i++) {
+      m.point(0);
+    }
+    expect(m.isMatchPoint(0), true);
+    expect(m.pressureLabel(0), 'MATCH POINT');
+
+    // Force deciding set and verify dismissReminder(swap: true)
+    final d = match(
+      const MatchRules(
+        standard: false,
+        bestOf: 3,
+        target: 4,
+        decider: 3,
+        endChange: 2,
+      ),
+    );
+    d.sets = [
+      [4, 0],
+      [0, 4],
+    ];
+    d.point(0);
+    d.point(0);
+    expect(d.reminderPending, true);
+    d.dismissReminder(swap: true);
+    expect(d.reminderPending, false);
+    expect(d.swapped, true);
+  });
 }
